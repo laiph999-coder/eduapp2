@@ -1,0 +1,415 @@
+Bạn là "App Builder". Hãy tạo một ứng dụng web tên **"MATH EXAM GENERATOR"** (tiếng Việt), phong cách thiết kế hiện đại, sạch sẽ, phẳng (flat design).
+
+### MỤC TIÊU APP
+Giúp giáo viên Toán tạo đề kiểm tra tự động từ ngân hàng câu hỏi chủ đề **Hàm số bậc hai & Bất phương trình bậc hai** (chương trình Toán 10), với các tính năng:
+- Cấu hình từng câu hỏi: chọn chủ đề, loại câu hỏi, độ khó — hoặc để ngẫu nhiên
+- Tự động tạo đề thi từ ngân hàng câu hỏi (49 câu, 4 chủ đề)
+- Hỗ trợ 3 loại câu: Trắc nghiệm (MCQ), Đúng/Sai, Tự luận
+- 3 mức độ khó: Dễ, Trung bình, Khó
+- Câu hỏi có hình ảnh minh họa (đồ thị, bảng, sơ đồ)
+- Chế độ luyện tập: chọn đáp án → kiểm tra → hiển thị giải thích
+- Xuất đề thi ra PDF (bố cục A4 chuẩn)
+
+---
+
+### KIẾN TRÚC HỆ THỐNG (Docker Compose)
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    docker-compose.yml                    │
+├─────────────────────┬───────────────────────────────────┤
+│     Frontend        │            Backend                │
+│  (React + Nginx)    │    (FastAPI + SQLite)             │
+│  Port: 3000         │    Port: 8000                     │
+│                     │                                   │
+│  nginx ──/api/──────┤──► FastAPI REST API               │
+│         proxy       │    SQLAlchemy ORM                 │
+│                     │    SQLite (math_exam.db)          │
+│                     │    Static images (PNG)            │
+└─────────────────────┴───────────────────────────────────┘
+```
+
+**Services:**
+- `backend`: Python 3.11 slim, FastAPI + Uvicorn, SQLite database, seeded on startup
+- `frontend`: Node.js build → Nginx serving static files, proxy `/api/` to backend
+- `volumes`: `backend-data:/app` (persist DB across restarts)
+
+---
+
+### YÊU CẦU GIAO DIỆN
+
+#### Màu sắc & Theme
+- **Primary:** Xanh dương #4A6CF7 (nút chính, tiêu đề, sidebar active)
+- **Secondary/Error:** Hồng đỏ #E85B6B (nút xuất PDF, cảnh báo sai)
+- **Success:** Xanh lá #3BA68C (đúng, badges)
+- **Warning:** Cam vàng #F5A623 (trung bình)
+- **Background:** Xám nhạt #FAFAFA (nền), Trắng #FFFFFF (card, sidebar)
+- **Text:** Đen đậm #1A1A2E (chính), Xám #6B7280 (phụ)
+
+#### Topic Color Palette (4 màu cho 4 chủ đề)
+```
+Xanh dương: main #D8E3FF, dark #4A6CF7, text #2D3A6E
+Xanh lá:    main #D5EAE3, dark #3BA68C, text #1D5C4A
+Hồng:       main #F9DCDE, dark #E85B6B, text #8B2D3A
+Vàng:       main #FFF4D6, dark #F5A623, text #7A5311
+```
+
+#### Typography
+- Font: `Inter`, fallback `Roboto`, `Helvetica`, `Arial`, sans-serif
+- Heading: fontWeight 700
+- Subtitle: fontWeight 600
+- Button: textTransform none, fontWeight 600
+
+#### Shape & Shadow
+- Border radius mặc định: 12px (card), 8px (button), 6px (chip)
+- Card shadow: `0 2px 12px rgba(0,0,0,0.06)`
+- Hover shadow: `0 8px 40px rgba(0,0,0,0.1)`
+
+---
+
+### LAYOUT TỔNG QUAN
+
+```
+┌──────────┬──────────────────────────────────────────┐
+│          │  Header: Tiêu đề + Bộ đếm + Nút Tạo    │
+│  Sidebar │──────────────────────────────────────────│
+│  (280px) │                                          │
+│  fixed   │  Color bar (4 màu chủ đề)               │
+│          │                                          │
+│  - Logo  │  [Cấu hình đề thi]  hoặc  [Kết quả]    │
+│  - Tất   │                                          │
+│    cả    │  Bảng cấu hình:                          │
+│  - 4     │  ┌─────┬──────┬──────┬──────┬───┐        │
+│    chủ   │  │ Câu │Chủ đề│ Loại │Độ khó│ ⧉ │        │
+│    đề    │  ├─────┼──────┼──────┼──────┼───┤        │
+│  - Thống │  │  1  │ ▼    │  ▼   │  ▼   │ ⧉ │        │
+│    kê    │  │  2  │ ▼    │  ▼   │  ▼   │ ⧉ │        │
+│          │  │ ... │ ...  │ ...  │ ...  │   │        │
+│          │  └─────┴──────┴──────┴──────┴───┘        │
+│          │                                          │
+│          │  Footer: "Math Exam Generator"           │
+└──────────┴──────────────────────────────────────────┘
+```
+
+---
+
+### SIDEBAR (Bên trái, fixed, 280px)
+
+```
+┌─────────────────────────┐
+│ [🎓] Math Exam          │
+│       Generator         │
+│─────────────────────────│
+│ 🏠 Tất cả chủ đề  [49] │
+│─────────────────────────│
+│ CHỦ ĐỀ                 │
+│ 📖 Khái niệm...   [13] │
+│ 📈 Hàm số bậc 2   [17] │
+│ 🧮 Dấu tam thức   [17] │
+│ 𝑓  PT quy về...    [2] │
+│─────────────────────────│
+│ Trắc nghiệm        36  │
+│ Đúng/Sai            6   │
+│ Tự luận             7   │
+└─────────────────────────┘
+```
+
+- Mỗi chủ đề có icon riêng (AutoStories, TrendingUp, Calculate, Functions)
+- Chip hiển thị số lượng câu hỏi
+- Click chủ đề → highlight + auto-fill chủ đề cho các câu chưa chọn
+- Phần thống kê cuối sidebar: số câu theo loại
+
+---
+
+### HEADER (Sticky top)
+
+```
+┌──────────────────────────────────────────────────────────┐
+│  [← Back]  Tạo đề thi                 [-] [5 câu] [+]  │
+│            Hàm số bậc hai & BPT                 [✨ Tạo] │
+└──────────────────────────────────────────────────────────┘
+```
+
+- Tiêu đề thay đổi: "Tạo đề thi" ↔ "Kết quả đề thi"
+- Bộ đếm câu hỏi: nút +/- với hiển thị "X câu" (min 1, max 22)
+- Nút "Tạo đề thi" (icon ✨ AutoFixHigh, gradient xanh #4A6CF7)
+- Nút "← Back" chỉ hiện khi đã tạo đề
+
+---
+
+### BẢNG CẤU HÌNH ĐỀ THI (ProblemConfigurator)
+
+**Table dạng Material Data Table** với các cột:
+
+| Câu | Chủ đề | Loại | Độ khó | ⧉ |
+|-----|--------|------|--------|---|
+| [1] | ▼ Dropdown | ▼ Dropdown | ▼ Dropdown | Copy |
+
+- **Chip số thứ tự:** Màu theo chủ đề đã chọn (hoặc #F0F0F0 nếu ngẫu nhiên)
+- **Dropdown chủ đề:** Tùy chọn "Ngẫu nhiên" (em/italic) + 4 chủ đề
+- **Dropdown loại:** "Ngẫu nhiên" | Trắc nghiệm | Đúng/Sai | Tự luận
+- **Dropdown độ khó:** "Ngẫu nhiên" | Dễ | Trung bình | Khó
+- **Nút ⧉ (ContentCopy):** Copy cấu hình dòng hiện tại → áp dụng cho tất cả dòng bên dưới
+
+**Logic dropdown:**
+- Giá trị "" (empty string) = null = Ngẫu nhiên → Backend chọn random
+- Mỗi dòng là một `ProblemSpec { topic_id, question_type, difficulty }`
+- Khi đổi số câu (+/-), tự động thêm/xóa dòng cuối, dòng mới copy config từ dòng trước
+
+---
+
+### KẾT QUẢ ĐỀ THI (ExamView)
+
+#### Header đề thi:
+```
+┌─────────────────────────────────────────────┐
+│         ĐỀ KIỂM TRA TOÁN HỌC              │
+│  Hàm số bậc hai & Bất phương trình bậc hai │
+│─────────────────────────────────────────────│
+│  Số câu: 5    Họ và tên: ________  Lớp: __ │
+└─────────────────────────────────────────────┘
+```
+
+#### Mỗi câu hỏi (ExamView mode — chỉ hiển thị, không tương tác):
+
+```
+┌───────────────────────────────────────────────────┐
+│ [Câu 1] [Trắc nghiệm] [Trung bình]    Tên chủ đề│
+│──────────────────────────────────────────────────│
+│ Nội dung câu hỏi...                              │
+│                                                   │
+│ [Hình ảnh minh họa nếu có]                       │
+│                                                   │
+│ ⓐ Đáp án A                                       │
+│ ⓑ Đáp án B                                       │
+│ ⓒ Đáp án C                                       │
+│ ⓓ Đáp án D                                       │
+└───────────────────────────────────────────────────┘
+```
+
+- **Chip câu số:** Màu đậm theo chủ đề (color.dark, text trắng)
+- **Chip loại:** Variant outlined, font nhỏ 0.72rem
+- **Chip độ khó:** Màu nền pastel + text đậm theo mức (xanh lá/vàng/hồng)
+- **Tên chủ đề:** Caption bên phải, màu xám #9CA3AF
+- **Hình ảnh:** Nếu có `image_url`, hiển thị `<img>` centered, maxWidth 100%, maxHeight 350px, border nhẹ
+- **MCQ:** Vòng tròn label (A/B/C/D) + text
+- **True/False:** Chip label (A/B/C/D) + statement + radio Đúng/Sai (display only, print mode)
+- **Essay:** Vùng dashed border trống + text italic "Trình bày lời giải:"
+
+#### Nút xuất PDF:
+- Nút "Xuất PDF" (icon PictureAsPdf, màu hồng đỏ #E85B6B)
+- Dùng `html2pdf.js` (dynamic import): format A4, margin 10mm, scale 2, CORS enabled
+
+---
+
+### CHẾ ĐỘ LUYỆN TẬP (QuestionCard — interactive)
+
+Mỗi câu hỏi là một Card tương tác:
+
+```
+┌──────────────────────────────────────────────────┐
+│ [Câu 1] [Trắc nghiệm] [Tên chủ đề]     [T.Bình]│
+│ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─  │
+│                                                  │
+│ Nội dung câu hỏi...                             │
+│                                                  │
+│ [Hình ảnh nếu có]                                │
+│                                                  │
+│ ┌──────────────────────────────────┐             │
+│ │ ⓐ  Đáp án A                     │ ← clickable │
+│ └──────────────────────────────────┘             │
+│ ┌──────────────────────────────────┐             │
+│ │ ⓑ  Đáp án B                ✓/✗  │             │
+│ └──────────────────────────────────┘             │
+│                                                  │
+│ [Kiểm tra]               [👁 Xem đáp án]        │
+│──────────────────────────────────────────────────│
+│ 💡 Đáp án: C                                     │
+│    Giải thích: ...                               │
+└──────────────────────────────────────────────────┘
+```
+
+#### Tương tác MCQ:
+- Click option → viền tím #6C63FF, nền tím nhạt
+- Hover → nền nhẹ + translateX(4px) animation
+- Submit → đúng: viền xanh #4CAF50 + icon ✓ | sai: viền đỏ #F44336 + icon ✗
+
+#### Tương tác Đúng/Sai:
+- Mỗi statement có RadioGroup: Đúng (Radio xanh) | Sai (Radio đỏ)
+- Submit → hiển thị ✓/✗ mỗi statement + text "Chính xác" hoặc "Đáp án đúng: Đúng/Sai"
+
+#### Tương tác Tự luận:
+- Vùng dashed border với gợi ý "💡 Đây là câu hỏi tự luận..."
+- Chỉ xem đáp án, không nhập trả lời
+
+#### Collapse đáp án:
+- Nút toggle 👁 Xem/Ẩn đáp án
+- Alert severity="info" chứa: đáp án chính xác + giải thích chi tiết
+- Nút "Làm lại" (reset state)
+
+---
+
+### 4 CHỦ ĐỀ VÀ NGÂN HÀNG CÂU HỎI
+
+**Chủ đề 1: "Khái niệm cơ bản về hàm số và đồ thị"** (📖)
+- 12 MCQ trung bình + 1 MCQ khó
+- Nội dung: công thức hàm số, tập xác định, tập giá trị, tính đơn điệu, đọc đồ thị
+- Hình ảnh: đồ thị hàm số (image50, image55), bảng giá cước (image67)
+
+**Chủ đề 2: "Hàm số bậc 2, đồ thị hàm số bậc 2 và ứng dụng"** (📈)
+- 10 MCQ dễ + 1 Đúng/Sai dễ + 3 Đúng/Sai trung bình + 3 Tự luận khó
+- Nội dung: đỉnh parabol, trục đối xứng, đồng biến/nghịch biến, GTNN/GTLN, ứng dụng thực tế
+- Hình ảnh: đồ thị parabol (image104, image132, image147), hình thực tế (image154, image157, image162)
+
+**Chủ đề 3: "Dấu của tam thức bậc hai và bất phương trình bậc hai"** (🧮)
+- 13 MCQ trung bình + 2 Đúng/Sai khó + 2 Tự luận khó
+- Nội dung: bảng xét dấu, tập nghiệm BPT, xác định dấu a/Δ từ đồ thị, bài toán thực tế
+- Hình ảnh: bảng xét dấu (image164, image171), đồ thị (image178–image239), bảng giá (image248, image262), sơ đồ (image264)
+
+**Chủ đề 4: "Phương trình quy về phương trình bậc hai"** (𝑓)
+- 2 Tự luận khó
+- Nội dung: bài toán thực tế quy về PT bậc hai (bơi thuyền, xây hàng rào)
+- Hình ảnh: sơ đồ bài toán (image277, image284)
+
+**Tổng: 49 câu hỏi, 22 hình ảnh minh họa**
+
+---
+
+### DATA MODELS
+
+#### Database: SQLite (math_exam.db)
+
+**Bảng `topics`:**
+```sql
+id          INTEGER PRIMARY KEY AUTOINCREMENT
+name        VARCHAR(255) NOT NULL UNIQUE
+description TEXT
+icon        VARCHAR(50)
+```
+
+**Bảng `questions`:**
+```sql
+id              INTEGER PRIMARY KEY AUTOINCREMENT
+topic_id        INTEGER NOT NULL (FK → topics.id)
+question_type   VARCHAR(20) NOT NULL  -- "mcq" | "true_false" | "essay"
+difficulty      VARCHAR(20) NOT NULL  -- "easy" | "medium" | "hard"
+content         TEXT NOT NULL          -- Nội dung câu hỏi (Unicode math: ², √, ∞, ℝ, ≤, ≥)
+options         JSON                   -- MCQ: [{"label":"A","text":"..."}], T/F: [{"label":"a","statement":"..."}]
+correct_answer  JSON                   -- MCQ: "C", T/F: {"a":true,"b":false,...}, Essay: "Lời giải..."
+explanation     TEXT                   -- Giải thích chi tiết
+image_url       VARCHAR(500)           -- "/api/images/imageXXX.png" hoặc null
+```
+
+#### API Schemas (Pydantic):
+
+```python
+# Response
+TopicOut:       id, name, description, icon
+QuestionOut:    id, topic_id, question_type, difficulty, content, options, correct_answer, explanation, image_url
+QuestionBriefOut: id, topic_id, question_type, difficulty, content, options, image_url  (không có correct_answer, explanation)
+
+# Request
+ProblemSpec:         topic_id?, question_type?, difficulty?
+CustomExamRequest:   problems: list[ProblemSpec]
+ExamGenerateRequest: topic_id?, question_type?, difficulty?, count
+
+# Response
+ExamOut:       questions: list[QuestionOut], total, filters_applied
+CustomExamOut: questions: list[QuestionBriefOut], total
+```
+
+---
+
+### REST API ENDPOINTS
+
+```
+GET  /api/topics                      → Danh sách chủ đề
+GET  /api/topics/{id}                 → Chi tiết 1 chủ đề
+GET  /api/questions                   → Danh sách câu hỏi (filter: topic_id, question_type, difficulty, limit, offset)
+GET  /api/questions/{id}              → Chi tiết 1 câu hỏi
+GET  /api/question-types              → [{"value":"mcq","label":"Trắc nghiệm"},...]
+GET  /api/difficulties                → [{"value":"easy","label":"Dễ"},...]
+GET  /api/stats                       → {total_questions, by_topic, by_type, by_difficulty}
+GET  /api/available-counts            → Số câu khả dụng theo filter
+GET  /api/images/{filename}           → Phục vụ hình ảnh PNG (FileResponse)
+POST /api/generate-exam               → Tạo đề thi đơn giản (random theo filter)
+POST /api/generate-exam-custom        → Tạo đề thi tuỳ chỉnh (per-problem spec)
+```
+
+**Logic tạo đề (`generate-exam-custom`):**
+- Nhận list ProblemSpec, mỗi spec filter theo topic/type/difficulty (null = random)
+- Chọn random 1 câu phù hợp, không trùng với câu đã chọn (dùng `used_ids`)
+- Nếu hết câu unique → cho phép trùng (fallback)
+- Nếu không có câu nào match → chọn bất kỳ (last resort)
+
+---
+
+### YÊU CẦU KỸ THUẬT
+
+#### Backend (FastAPI + Python)
+- **Framework:** FastAPI 0.104+
+- **ORM:** SQLAlchemy 2.0+ (declarative base)
+- **Database:** SQLite (file-based, no server needed)
+- **Validation:** Pydantic v2
+- **Server:** Uvicorn
+- **CORS:** Allow all origins (development mode)
+- **Seed data:** seed_data.py chạy khi startup (check nếu đã seed thì skip)
+- **Image serving:** `GET /api/images/{filename}` → `FileResponse` từ `backend/static/images/`
+- **Dependencies:** fastapi, uvicorn, sqlalchemy, pydantic
+
+#### Frontend (React + Material UI)
+- **Framework:** React 18
+- **UI library:** Material UI (MUI) v5 (`@mui/material`, `@mui/icons-material`)
+- **HTTP client:** Axios
+- **PDF export:** html2pdf.js (dynamic import khi cần)
+- **KaTeX CSS:** CDN cho hiển thị công thức toán (optional)
+- **State management:** React hooks (useState, useEffect, useCallback)
+- **API base:** Relative path (proxy qua nginx)
+
+#### Docker
+- **Backend image:** python:3.11-slim
+- **Frontend image:** node:18 (build) → nginx:alpine (serve)
+- **Nginx proxy:** `/api/` → `http://backend:8000/api/` (includes `/api/images/`)
+- **Volume:** `backend-data:/app` (persist SQLite DB)
+- **Ports:** Frontend 3000, Backend 8000
+
+---
+
+### ANIMATIONS & UX
+
+- **Fade in:** Transition khi chuyển giữa cấu hình ↔ kết quả (Material Fade)
+- **Loading spinner:** CircularProgress xanh khi đang tạo đề
+- **Card hover:** Shadow tăng dần + smooth transition 0.3s
+- **MCQ option hover:** Background nhẹ + translateX(4px) 0.2s
+- **Color bar:** 4 dải màu topic ngang phía trên content area (height 6px)
+- **Error handling:** Alert component có nút đóng
+
+---
+
+### RESPONSIVE DESIGN
+
+- **Desktop (≥1024px):** Sidebar 280px fixed + Content area flexible
+- **Tablet/Mobile:** (Hiện tại chưa hỗ trợ responsive sidebar — sidebar fixed luôn)
+- **Table container:** overflow auto khi hẹp
+- **Hình ảnh:** maxWidth 100%, maxHeight 350-400px, centered
+
+---
+
+### SEED DATA
+
+File `seed_data.py` chứa 49 câu hỏi được trích xuất từ tài liệu PDF gốc:
+- Nội dung câu hỏi dùng Unicode math (², ³, √, ∞, ℝ, ∈, ≤, ≥, ≠, Δ, etc.)
+- Hình ảnh được trích từ file DOCX gốc, convert sang PNG
+- `image_url` format: `/api/images/imageXXX.png`
+- Hàm `seed_database()` kiểm tra DB đã có data chưa trước khi seed (idempotent)
+
+---
+
+### OUTPUT BẮT BUỘC
+1. Backend FastAPI hoàn chỉnh: models, schemas, endpoints, seed data, image serving
+2. Frontend React hoàn chỉnh: tất cả components, theme, API services
+3. Docker Compose: 2 services (backend, frontend), volume persist
+4. Nginx config: proxy /api/ → backend
+5. 49 câu hỏi seed data với Unicode math + 22 image references
+6. Code comment tiếng Việt rõ ràng
+7. Chạy bằng `docker compose up --build`
